@@ -34,6 +34,33 @@ def generate_signal(
     return t, x0, x
 
 
+def dft_matrix(x: np.ndarray) -> np.ndarray:
+    """Еталон векторизованого прямого ДПФ без циклів (через Broadcasting)."""
+    n_size = x.size
+    n = np.arange(n_size)
+    k = n.reshape((n_size, 1))
+    W = np.exp(-2j * np.pi * k * n / n_size)
+    return W @ x
+
+
+def idft_approx(X: np.ndarray, M: int) -> np.ndarray:
+    """Відновлення дійсного сигналу за першими M гармоніками."""
+    n_size = X.size
+    if not (1 <= M <= n_size // 2):
+        raise ValueError(f"M має бути в діапазоні [1, {n_size // 2}], отримано {M}")
+
+    X_trunc = np.zeros_like(X, dtype=np.complex128)
+    X_trunc[0] = X[0]
+    X_trunc[1 : M + 1] = X[1 : M + 1]
+    X_trunc[-M:] = X[-M:]
+
+    k = np.arange(n_size)
+    n = k.reshape((n_size, 1))
+    W_inv = np.exp(2j * np.pi * n * k / n_size)
+    x_rec = (W_inv @ X_trunc) / n_size
+    return np.real(x_rec)
+
+
 def main() -> None:
     # 1. Генерація та збереження вимірів сигналу
     t, x0, x = generate_signal()
@@ -54,6 +81,16 @@ def main() -> None:
     print(f"Дані успішно збережено у {data_file} та перевірено.")
     print(f"N = {t_loaded.size}, dt = {t_loaded[1] - t_loaded[0]:.6f} с, fs = {FS:.1f} Гц")
     print(f"x: min = {x_loaded.min():.4f}, max = {x_loaded.max():.4f}, std = {x_loaded.std():.4f}")
+
+    # 2. Пряме та обернене ДПФ у NumPy
+    X = dft_matrix(x_loaded)
+    x_rec_full = idft_approx(X, N // 2)
+    assert np.allclose(x_loaded, x_rec_full), "Помилка повного відновлення сигналу через ОДПФ"
+
+    x_rec_m1 = idft_approx(X, M1)
+    x_rec_m2 = idft_approx(X, M2)
+    print(f"Пряме та обернене ДПФ перевірено (збіг повного відновлення: {np.allclose(x_loaded, x_rec_full)}).")
+    print(f"Відновлено сигнал для M1 = {M1} (std = {x_rec_m1.std():.4f}) та M2 = {M2} (std = {x_rec_m2.std():.4f}).")
 
 
 if __name__ == "__main__":
