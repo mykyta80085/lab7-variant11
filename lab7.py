@@ -126,6 +126,23 @@ def main() -> None:
     print(f"Верифікація з np.fft.fft: ДПФ = {dft_ok}, ШПФ = {fft_ok}.")
     print(f"Бенчмарк (N = {n_bench}): ДПФ = {t_dft:.2f} мс, ШПФ = {t_fft:.2f} мс, прискорення = {speedup:.1f}x.")
 
+    # 4. Дослідження похибки апроксимації від кількості гармонік
+    m_values = np.arange(1, N // 2 + 1)
+    rmse_values = np.array([
+        np.sqrt(np.mean((x_loaded - idft_approx(X, int(m))) ** 2))
+        for m in m_values
+    ])
+
+    valid_idx = np.where(rmse_values <= RMSE_MAX)[0]
+    m_opt = int(m_values[valid_idx[0]])
+    rmse_opt = float(rmse_values[valid_idx[0]])
+    x_rec_opt = idft_approx(X, m_opt)
+
+    print(
+        f"Оптимальна кількість гармонік: M_opt = {m_opt} "
+        f"(RMSE = {rmse_opt:.4f} <= {RMSE_MAX}, std(x_rec_opt) = {x_rec_opt.std():.4f})."
+    )
+
 
 if __name__ == "__main__":
     main()
