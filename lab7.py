@@ -5,6 +5,14 @@
 
 import time
 import numpy as np
+import matplotlib.pyplot as plt
+
+# Глобальні налаштування стилю звіту
+plt.rcParams["figure.figsize"] = (12.5, 8.5)
+plt.rcParams["font.size"] = 10
+plt.rcParams["axes.grid"] = True
+plt.rcParams["grid.linestyle"] = ":"
+plt.rcParams["grid.alpha"] = 0.7
 
 # Параметри варіанту 11: Сигнал тахометра з високочастотною наводкою
 VARIANT = 11
@@ -142,6 +150,97 @@ def main() -> None:
         f"Оптимальна кількість гармонік: M_opt = {m_opt} "
         f"(RMSE = {rmse_opt:.4f} <= {RMSE_MAX}, std(x_rec_opt) = {x_rec_opt.std():.4f})."
     )
+
+    # 5. Інженерна візуалізація результатів у Matplotlib
+    fig, ax = plt.subplot_mosaic(
+        [["time", "time"], ["spec", "rmse"], ["spec", "hist"]],
+        layout="constrained",
+    )
+    fig.suptitle("Спектральний аналіз сигналу тахометра (варіант 11)", fontweight="bold")
+
+    # 5.1 Осцилограма сигналів
+    ax["time"].scatter(t_loaded, x_loaded, s=12, color="gray", alpha=0.6, label="Виміри датчика (з шумом)")
+    ax["time"].plot(t_loaded, x_rec_m1, color="tab:red", linestyle="--", linewidth=1.3,
+                    label=f"M1 = {M1} (RMSE = {rmse_values[M1 - 1]:.2f})")
+    ax["time"].plot(t_loaded, x_rec_m2, color="tab:orange", linestyle="-.", linewidth=2.8, alpha=0.6,
+                    label=f"M2 = {M2} (RMSE = {rmse_values[M2 - 1]:.2f})")
+    ax["time"].plot(t_loaded, x_rec_opt, color="tab:blue", linestyle="-", linewidth=1.2,
+                    label=f"M_opt = {m_opt} (RMSE = {rmse_opt:.2f})")
+    ax["time"].set_title("Часова область: виміряний сигнал та апроксимація рядом Фур'є")
+    ax["time"].set_xlabel("Час t, с")
+    ax["time"].set_ylabel("Амплітуда x(t)")
+    ax["time"].legend(ncol=2)
+
+    # 5.2 Амплітудний спектр сигналу [0, fs / 2]
+    freqs = np.arange(N // 2 + 1) * FS / N
+    amps = np.abs(X[: N // 2 + 1]) * 2 / N
+    amps[0] = np.abs(X[0]) / N
+    amps[-1] = np.abs(X[N // 2]) / N
+
+    ax["spec"].bar(freqs, amps, width=1.2, color="teal", alpha=0.85)
+    ax["spec"].set_title(f"Амплітудний спектр сигналу (0–{int(FS / 2)} Гц)")
+    ax["spec"].set_xlabel("Частота f, Гц")
+    ax["spec"].set_ylabel("Амплітуда A")
+
+    # Анотація основної несучої частоти
+    peak_idx = int(np.argmax(amps[1:]) + 1)
+    f_peak = freqs[peak_idx]
+    a_peak = amps[peak_idx]
+    ax["spec"].annotate(
+        f"f1 = {f_peak:.0f} Гц\n(A = {a_peak:.2f})",
+        xy=(f_peak, a_peak),
+        xytext=(f_peak + 15, a_peak * 0.9),
+        arrowprops={"arrowstyle": "->", "color": "black"},
+    )
+
+    # Інформаційний текстовий блок
+    info_text = (
+        f"Верифікація та швидкодія (N = {n_bench}):\n"
+        f"• Збіг ДПФ з np.fft.fft: {dft_ok}\n"
+        f"• Збіг ШПФ з np.fft.fft: {fft_ok}\n"
+        f"• Час: ДПФ = {t_dft:.1f} мс | ШПФ = {t_fft:.1f} мс\n"
+        f"• Прискорення ШПФ: {speedup:.1f}x"
+    )
+    ax["spec"].text(
+        0.97, 0.95, info_text,
+        transform=ax["spec"].transAxes,
+        ha="right", va="top", fontsize=9,
+        bbox={"boxstyle": "round", "facecolor": "white", "alpha": 0.9},
+    )
+
+    # 5.3 Залежність похибки RMSE від кількості гармонік M
+    ax["rmse"].plot(m_values, rmse_values, color="tab:blue", label="RMSE(M)")
+    ax["rmse"].axhline(RMSE_MAX, color="tab:red", linestyle="--", label=f"Поріг ({RMSE_MAX})")
+    ax["rmse"].scatter([m_opt], [rmse_opt], color="tab:red", zorder=5)
+    ax["rmse"].set_yscale("log")
+    ax["rmse"].set_title("Похибка апроксимації залежно від кількості гармонік")
+    ax["rmse"].set_xlabel("Кількість гармонік M")
+    ax["rmse"].set_ylabel("RMSE (log)")
+    ax["rmse"].annotate(
+        f"M_opt = {m_opt}\n(RMSE = {rmse_opt:.3f})",
+        xy=(m_opt, rmse_opt),
+        xytext=(m_opt + 18, 1e-6),
+        color="tab:red",
+        arrowprops={"arrowstyle": "->", "color": "tab:red"},
+    )
+    ax["rmse"].legend()
+
+    # 5.4 Гістограма залишків та теоретична крива нормального розподілу
+    residuals = x_loaded - x_rec_opt
+    e_mean = float(np.mean(residuals))
+    e_std = float(np.std(residuals))
+    e_grid = np.linspace(residuals.min(), residuals.max(), 200)
+    normal_pdf = (1 / (e_std * np.sqrt(2 * np.pi))) * np.exp(-0.5 * ((e_grid - e_mean) / e_std) ** 2)
+
+    ax["hist"].hist(residuals, bins=18, density=True, color="skyblue", edgecolor="white", label="Залишки e")
+    ax["hist"].plot(e_grid, normal_pdf, color="tab:red", linewidth=1.8, label=f"N(0, {e_std:.2f}²)")
+    ax["hist"].set_title(f"Розподіл залишків при M_opt = {m_opt}")
+    ax["hist"].set_xlabel("Залишок e")
+    ax["hist"].set_ylabel("Щільність")
+    ax["hist"].legend()
+
+    fig.savefig("fourier_analysis_report.png", dpi=300, bbox_inches="tight")
+    plt.show()
 
 
 if __name__ == "__main__":
